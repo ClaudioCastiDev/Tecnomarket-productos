@@ -1,0 +1,63 @@
+spring:
+  application:
+    name: pedidos360-productos
+
+  # --- Base de datos (RDS MySQL): credenciales SIEMPRE por variables de entorno ---
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+  # --- Conexión al clúster RabbitMQ (2 nodos) ---
+  rabbitmq:
+    addresses: ${RABBIT_ADDRESSES:localhost:5672,localhost:5673}
+    username: ${RABBIT_USER:guest}
+    password: ${RABBIT_PASS:guest}
+    listener:
+      simple:
+        # ACK manual: el consumidor decide cuándo confirmar, reintentar o enviar a la DLQ.
+        acknowledge-mode: manual
+        # De a un mensaje por consumidor: si falla uno, no quedan otros retenidos.
+        prefetch: 1
+        # Un mensaje rechazado NUNCA vuelve a la cola por defecto (evita bucles infinitos).
+        default-requeue-rejected: false
+
+server:
+  port: 8082
+
+# --- Seguridad: Amazon Cognito (identificadores públicos, no son secretos) ---
+app:
+  security:
+    issuer-uri: ${COGNITO_ISSUER_URI:https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pSWQKRHyI}
+    client-id: ${COGNITO_CLIENT_ID:506umnko0aikhdkunuvpmd9n45}
+
+# --- Nombres de mensajería centralizados (indicador de la pauta) ---
+# Ninguna clase Java escribe estos nombres a mano: todas los leen desde aquí a través
+# de TecnomarketRabbitProperties. Son los MISMOS que en pedidos y mensajería.
+tecnomarket:
+  rabbit:
+    exchanges:
+      pedidos: tecnomarket.pedidos.direct   # direct donde pedidos publica pedido.stock
+      dlx: tecnomarket.dlx                  # dead letter exchange (direct)
+    queues:
+      stock: q.stock
+    dlqs:
+      stock: q.stock.dlq                    # también es su routing key en el DLX
+    routing-keys:
+      stock: pedido.stock
+    reintentos:
+      # Errores técnicos (ej. BD caída): cuántas veces se reintenta antes de ir a la DLQ
+      maximo: 3
+      # Espera antes de cada reintento: espera-ms x número de intento (1 s, 2 s, 3 s)
+      espera-ms: 1000
+
+# --- Actuator: solo health ---
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

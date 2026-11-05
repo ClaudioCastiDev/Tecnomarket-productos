@@ -7,6 +7,9 @@ Forma parte de Tecnomarket junto con `Tecnomarket-backend` (microservicio de ped
 |---|---|
 | 8082 | `GET/POST /api/productos`, `GET/DELETE /api/productos/{id}`, `GET /actuator/health` |
 
+Además consume la cola `q.stock` de RabbitMQ para descontar stock de forma asíncrona.
+Ver [MENSAJERIA.md](MENSAJERIA.md).
+
 ## Autorización
 
 | Endpoint | Requisito del token |
@@ -34,5 +37,8 @@ Cada microservicio usa su propia base de datos (esquema `productos`). Credencial
 export DB_URL="jdbc:mysql://<endpoint-rds>:3306/productos"
 export DB_USER="..."
 export DB_PASSWORD="..."
+export RABBIT_ADDRESSES="<ip-rabbit>:5672,<ip-rabbit>:5673"
+export RABBIT_USER="..."
+export RABBIT_PASS="..."
 java -jar target/pedidos360-productos.jar
 ```
