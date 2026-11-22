@@ -128,6 +128,7 @@ Resultado conjunto de los cuatro repositorios: 98 pruebas automatizadas, 0 fallo
 | Una petición con datos inválidos responde 403 en lugar de 400. | Permitir la ruta `/error` en la configuración de seguridad. |
 | Credenciales en archivos de entorno de la instancia. | AWS Secrets Manager o Parameter Store. |
 
-## Autor
+## Autores
 
 Claudio Castillo · [GitHub](https://github.com/ClaudioCastiDev) · [LinkedIn](https://www.linkedin.com/in/claudiocastillo-)
+Santiago Lopez
