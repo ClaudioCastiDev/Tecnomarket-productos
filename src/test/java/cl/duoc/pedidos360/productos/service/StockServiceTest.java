@@ -20,8 +20,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Prueba el descuento de stock contra una base de datos real (H2 del perfil local).
- * Cada test crea su propio producto con nombre único, para no depender de los demás.
+ * Prueba el descuento de stock contra una base de datos real (H2 del perfil
+ * local).
+ * Cada test crea su propio producto con nombre único, para no depender de los
+ * demás.
  */
 @SpringBootTest
 @ActiveProfiles("local")
@@ -87,7 +89,8 @@ class StockServiceTest {
 				.isInstanceOf(StockInsuficienteException.class);
 		assertThat(stockActual(p)).isEqualTo(2);
 
-		// Como falló, el pedido NO quedó marcado como procesado (la transacción se revirtió):
+		// Como falló, el pedido NO quedó marcado como procesado (la transacción se
+		// revirtió):
 		// si se reprocesa con una cantidad que alcanza, ahora sí descuenta.
 		assertThat(service.descontar(pedido(pedidoId, p.getNombre(), 2)))
 				.isEqualTo(StockService.Resultado.DESCONTADO);
@@ -114,5 +117,18 @@ class StockServiceTest {
 				.isInstanceOf(EventoInvalidoException.class);
 		assertThatThrownBy(() -> service.descontar(pedido(PEDIDO_ID.incrementAndGet(), "x", 0)))
 				.isInstanceOf(EventoInvalidoException.class);
+	}
+
+	@Test
+	void stockActual_devuelveElStockDespuesDelDescuento() {
+		Producto p = crearProducto(nombreUnico(), 10);
+		service.descontar(pedido(PEDIDO_ID.incrementAndGet(), p.getNombre(), 3));
+
+		assertThat(service.stockActual("  " + p.getNombre().toLowerCase() + " ")).contains(7);
+	}
+
+	@Test
+	void stockActual_deProductoInexistente_estaVacio() {
+		assertThat(service.stockActual(nombreUnico())).isEmpty();
 	}
 }

@@ -26,6 +26,35 @@ spring:
         # Un mensaje rechazado NUNCA vuelve a la cola por defecto (evita bucles infinitos).
         default-requeue-rejected: false
 
+  # --- Cliente Kafka: productor del resultado del stock (tópico de inventario) ---
+  kafka:
+    # Los 3 brokers del clúster. Basta con que uno responda para descubrir a los demás.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092,localhost:9093,localhost:9094}
+    producer:
+      # key = nombre del producto (texto); value = InventarioEvento en JSON (Jackson 3)
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      # acks=all: el broker confirma cuando el evento está en todas las réplicas sincronizadas
+      # (mínimo 2 por min.insync.replicas del tópico): no se pierde si cae un broker.
+      acks: all
+      # Agrupa hasta 16 KB por partición y comprime el lote (menos tráfico entre brokers).
+      batch-size: 16384
+      compression-type: lz4
+      properties:
+        # Idempotencia: si un envío se reintenta por un error de red, el broker no lo duplica.
+        enable.idempotence: true
+        # Espera hasta 5 ms para juntar eventos en un lote (ver scripts/prueba-carga.sh en
+        # kafka-admin: linger.ms > 0 sube el throughput a costa de pocos ms de latencia).
+        linger.ms: 5
+        # Si Kafka está caído, send() no bloquea más de 3 s al consumidor de RabbitMQ:
+        # el stock se sigue descontando y el fallo queda en el log.
+        max.block.ms: 3000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 15000
+        # Sin headers con el nombre de la clase Java: los consumidores leen el JSON con su
+        # propio DTO (mismo criterio que el PedidoCreadoEvent de RabbitMQ).
+        spring.json.add.type.headers: false
+
 server:
   port: 8082
 
@@ -54,6 +83,10 @@ tecnomarket:
       maximo: 3
       # Espera antes de cada reintento: espera-ms x número de intento (1 s, 2 s, 3 s)
       espera-ms: 1000
+    # Nombres de Kafka: los MISMOS que declara Tecnomarket-kafka-admin (dueño de los tópicos).
+  kafka:
+    topics:
+      inventario: tecnomarket.inventario.eventos   # productor: este servicio. Key: producto
 
 # --- Actuator: solo health ---
 management:

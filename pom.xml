@@ -47,6 +47,12 @@
 			<artifactId>spring-boot-starter-amqp</artifactId>
 		</dependency>
 
+		<!-- Streaming de eventos: publica el resultado del stock en Kafka (Spring Boot 4: starter propio) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-kafka</artifactId>
+		</dependency>
+
 		<!-- BD en la nube (RDS MySQL) -->
 		<dependency>
 			<groupId>com.mysql</groupId>

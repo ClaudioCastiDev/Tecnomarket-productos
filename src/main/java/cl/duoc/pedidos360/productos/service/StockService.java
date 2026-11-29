@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Lógica de negocio del stock. NO conoce RabbitMQ: recibe un evento ya leído y
@@ -22,7 +23,8 @@ import java.util.List;
  * <p>
  * Excepciones:
  * <ul>
- * <li>Subclases de {@code StockNoProcesableException}: errores de negocio, no se
+ * <li>Subclases de {@code StockNoProcesableException}: errores de negocio, no
+ * se
  * reintentan.</li>
  * <li>Cualquier otra (por ejemplo, {@code DataAccessException} si la BD no
  * responde): errores técnicos, se reintentan.</li>
@@ -34,7 +36,10 @@ public class StockService {
 	public enum Resultado {
 		/** Se descontó el stock. */
 		DESCONTADO,
-		/** El pedido ya se había procesado antes (mensaje duplicado): no se toca el stock. */
+		/**
+		 * El pedido ya se había procesado antes (mensaje duplicado): no se toca el
+		 * stock.
+		 */
 		DUPLICADO
 	}
 
@@ -47,7 +52,8 @@ public class StockService {
 	}
 
 	/**
-	 * Descuenta del stock la cantidad del pedido. Todo ocurre en una transacción: si
+	 * Descuenta del stock la cantidad del pedido. Todo ocurre en una transacción:
+	 * si
 	 * algo falla, ni el descuento ni el registro de idempotencia quedan guardados.
 	 */
 	@Transactional
@@ -75,6 +81,22 @@ public class StockService {
 		procesados.save(new PedidoProcesado(evento.pedidoId(), producto.getId(), evento.cantidad(),
 				LocalDateTime.now()));
 		return Resultado.DESCONTADO;
+	}
+
+	/**
+	 * Stock actual de un producto, buscado por nombre igual que en
+	 * {@link #descontar}. Se usa
+	 * para informar el stock restante en el evento de Kafka. Vacío si el producto
+	 * no existe o
+	 * el nombre es ambiguo. Solo lectura: no modifica nada.
+	 */
+	@Transactional(readOnly = true)
+	public Optional<Integer> stockActual(String nombre) {
+		if (nombre == null || nombre.isBlank()) {
+			return Optional.empty();
+		}
+		List<Producto> coincidencias = productos.findByNombreIgnoreCase(nombre.trim());
+		return coincidencias.size() == 1 ? Optional.of(coincidencias.get(0).getStock()) : Optional.empty();
 	}
 
 	private void validar(PedidoCreadoEvent evento) {
