@@ -1,6 +1,6 @@
-# TecnoMarket · Microservicio de pedidos
+# TecnoMarket · Microservicio de productos y stock
 
-Microservicio de pedidos de **TecnoMarket**, una tienda en línea de productos tecnológicos construida con arquitectura de microservicios en AWS. Registra los pedidos en su propia base de datos y publica el evento `PedidoCreado` en RabbitMQ para que el resto del sistema continúe el trabajo de forma asíncrona.
+Microservicio de productos de **TecnoMarket**, una tienda en línea de productos tecnológicos construida con arquitectura de microservicios en AWS. Administra el catálogo con su propia base de datos, **descuenta el stock** de cada pedido que llega por RabbitMQ y **publica el resultado en Kafka** para que pedidos actualice su estado y mensajería calcule la analítica.
 
 Proyecto académico · Desarrollo Cloud Native I (Duoc UC).
 
@@ -8,97 +8,98 @@ Proyecto académico · Desarrollo Cloud Native I (Duoc UC).
 
 | Componente | Repositorio |
 | --- | --- |
-| **Pedidos** (este repositorio) | [Tecnomarket-backend](https://github.com/ClaudioCastiDev/Tecnomarket-backend) |
-| Productos y stock | [Tecnomarket-productos](https://github.com/ClaudioCastiDev/Tecnomarket-productos) |
+| Pedidos | [Tecnomarket-backend](https://github.com/ClaudioCastiDev/Tecnomarket-backend) |
+| **Productos y stock** (este repositorio) | [Tecnomarket-productos](https://github.com/ClaudioCastiDev/Tecnomarket-productos) |
 | Mensajería y administración de RabbitMQ | [Tecnomarket-mensajeria](https://github.com/ClaudioCastiDev/Tecnomarket-mensajeria) |
 | Frontend (Angular) | [Tecnomarket-frontend](https://github.com/ClaudioCastiDev/Tecnomarket-frontend) |
-
-> El proyecto nació como *Pedidos360*, nombre que se conserva en algunos recursos de AWS (por ejemplo, la API `pedidos360-api`).
-
-## Arquitectura
-
-```mermaid
-flowchart LR
-    U["Cliente"] --> FE["Frontend Angular"]
-    FE -- "Authorization Code + PKCE" --> COG["Amazon Cognito"]
-    FE -- "JWT" --> GW["AWS API Gateway"]
-    GW -. "valida JWT" .-> COG
-    GW --> PED["Pedidos (este repo)"]
-    GW --> PROD["Productos"]
-    GW --> MSG["Mensajería (admin)"]
-    PED --> DBP[("RDS MySQL pedidos")]
-    PROD --> DBR[("RDS MySQL productos")]
-    PED -- "PedidoCreado" --> MQ{{"RabbitMQ (clúster de 2 nodos)"}}
-    MQ -- "q.stock" --> PROD
-    MQ -- "q.ticket / q.notificaciones" --> MSG
-```
-
-Decisiones principales:
-
-- **Base de datos por servicio.** Pedidos y productos tienen su propia base en Amazon RDS (MySQL); ningún servicio accede a la base de otro.
-- **Comunicación asíncrona.** Pedidos no llama directamente a productos: publica un evento y responde al cliente de inmediato. Si productos está lento o detenido, la compra no falla y el mensaje espera en la cola.
-- **Defensa en profundidad.** El JWT se valida dos veces: en API Gateway y de nuevo en cada microservicio (firma, emisor, vigencia, `token_use` y `client_id`).
-- **Configuración externa.** Las credenciales de base de datos y de RabbitMQ se leen de variables de entorno, fuera del repositorio.
+| Clúster Kafka y administración de tópicos | [Tecnomarket-kafka-admin](https://github.com/ClaudioCastiDev/Tecnomarket-kafka-admin) |
 
 ## Qué hace este servicio
 
-1. Recibe `POST /api/pedidos` con el JWT del usuario.
-2. Guarda el pedido en su base de datos (RDS MySQL).
-3. Publica el evento tres veces, con el mismo `messageId`, hacia stock, ticket y notificación.
-4. Responde al cliente con **201**, sin esperar el procesamiento posterior.
+1. **API del catálogo:** lista, consulta, crea y elimina productos (`/api/productos`).
+2. **Consumidor de `q.stock` (RabbitMQ):** por cada pedido creado, descuenta el stock del producto pedido.
+3. **Productor del tópico `tecnomarket.inventario.eventos` (Kafka):** publica si el stock se descontó o si el pedido se rechazó, y por qué.
 
-Si RabbitMQ falla después de guardar el pedido, el pedido **no se revierte**: se registra el error en los logs y el cliente recibe su respuesta.
+```mermaid
+flowchart LR
+    PED["Pedidos"] -- "pedido.stock" --> EXD["tecnomarket.pedidos.direct"]
+    EXD --> QS["q.stock"]
+    QS --> PROD["Productos: StockConsumer"]
+    PROD --> DB[("Base de datos productos")]
+    QS -. "error de negocio / reintentos agotados" .-> DLQ["q.stock.dlq"]
+    PROD -- "InventarioEvento (key producto)" --> TI["tecnomarket.inventario.eventos"]
+    TI -- "grupo pedidos-estado" --> PED2["Pedidos: CONFIRMADO / RECHAZADO"]
+    TI -- "grupo mensajeria-analitica" --> MSG["Mensajería: analítica"]
+```
+
+## API
+
+| Método | Ruta | Requisito de acceso | Respuestas |
+| --- | --- | --- | --- |
+| `GET` | `/api/productos` | Scope `rs-api-productos/productos-read` | 200 |
+| `GET` | `/api/productos/{id}` | Scope `rs-api-productos/productos-read` | 200, 404 |
+| `POST` | `/api/productos` | Scope `rs-api-productos/productos-write` | 201, 400 |
+| `DELETE` | `/api/productos/{id}` | Grupo `admin` (rol `ADMIN`) | 204, 404 |
+
+## Mensajería con RabbitMQ (consumidor)
+
+Este servicio **consume** la cola `q.stock`, que recibe la routing key `pedido.stock` del exchange direct `tecnomarket.pedidos.direct`. La cola declara el *dead letter exchange* `tecnomarket.dlx`, por lo que un mensaje rechazado termina en `q.stock.dlq`.
+
+El consumidor usa **ACK manual** y `prefetch` 1:
+
+| Situación | Tipo de error | Acción |
+| --- | --- | --- |
+| Stock descontado o pedido ya procesado (duplicado) | — | ACK |
+| JSON ilegible, producto inexistente, nombre ambiguo o stock insuficiente | Negocio (no recuperable) | Directo a la DLQ |
+| Base de datos caída u otro error inesperado | Técnico (recuperable) | Hasta 3 reintentos (1, 2 y 3 s); luego a la DLQ |
+
+Los nombres de exchanges, colas y routing keys se definen solo en el bloque `tecnomarket.rabbit` del `application.yml`. El detalle del flujo está en [MENSAJERIA.md](MENSAJERIA.md).
+
+### Consistencia del inventario
+
+- **Idempotencia.** RabbitMQ entrega "al menos una vez"; la tabla de pedidos procesados evita descontar dos veces el mismo pedido.
+- **Descuento atómico.** El stock se descuenta con una sola sentencia `UPDATE ... WHERE stock >= cantidad`, lo que impide que compras simultáneas dejen stock negativo.
+
+## Eventos en Kafka (productor)
+
+Con cada pedido procesado, el servicio publica un `InventarioEvento` en el tópico `tecnomarket.inventario.eventos` (3 particiones, 3 réplicas, retención de 24 h; lo crea [Tecnomarket-kafka-admin](https://github.com/ClaudioCastiDev/Tecnomarket-kafka-admin)).
+
+| Situación | Evento |
+| --- | --- |
+| Stock descontado | `STOCK_DESCONTADO`, con el stock restante |
+| Pedido duplicado | `STOCK_DESCONTADO` otra vez (ver abajo) |
+| Stock insuficiente, producto inexistente o ambiguo | `STOCK_RECHAZADO`, con el motivo (`STOCK_INSUFICIENTE`, `PRODUCTO_NO_ENCONTRADO`, `PRODUCTO_AMBIGUO`) |
+| JSON ilegible o evento sin `pedidoId` | Ninguno: no hay pedido a quien avisar |
+| Error técnico en reintento | Ninguno: el resultado todavía no se conoce |
+
+- **Key = nombre del producto en minúsculas.** Todos los eventos de un producto quedan en la misma partición y se leen en orden, así que el último `stockRestante` siempre es el actual.
+- **Campos del evento:** `eventoId` (UUID, para descartar duplicados), `tipo`, `pedidoId`, `producto`, `cantidad`, `stockRestante`, `motivo`, `detalle` y `fecha`.
+- **Configuración del productor:** `acks=all` con `min.insync.replicas=2` del tópico (el evento queda en al menos 2 brokers), idempotencia activada, compresión `lz4`, lotes de 16 KB y `linger.ms` 5.
+- **Kafka nunca bloquea el flujo de stock.** El envío es asíncrono y `max.block.ms` está en 3 s: si Kafka falla, el error queda en el log y el mensaje de RabbitMQ se confirma o rechaza igual.
+- **El duplicado se republica a propósito.** Si el servicio cae después de descontar y antes de publicar, RabbitMQ reentrega el pedido, llega como duplicado y el resultado se publica igual. Pedidos aplica el resultado de forma idempotente.
 
 ## Seguridad
 
 El servicio es un *resource server* OAuth 2.0 (Spring Security) que valida los tokens emitidos por Amazon Cognito. Como los access tokens de Cognito no incluyen el claim `aud`, se implementó un validador propio que verifica `client_id`, además del emisor, la firma (claves JWKS del user pool) y la vigencia.
 
-| Operación | Requisito de acceso |
-| --- | --- |
-| `GET /api/pedidos`, `GET /api/pedidos/{id}` | Scope `rs-api-pedidos/pedidos-read` |
-| `POST /api/pedidos` | Scope `rs-api-pedidos/pedidos-write` |
-| `DELETE /api/pedidos/{id}` | Grupo `admin` (rol `ADMIN`) |
-
 - Token ausente, alterado o vencido → **401**.
-- Token válido sin el permiso necesario → **403**.
-
-## Mensajería
-
-Este servicio es el **productor**. Publica en dos exchanges:
-
-| Exchange | Tipo | Routing key | Cola | Consumidor |
-| --- | --- | --- | --- | --- |
-| `tecnomarket.pedidos.direct` | direct | `pedido.stock` | `q.stock` | Productos: descuenta el stock |
-| `tecnomarket.pedidos.direct` | direct | `pedido.ticket` | `q.ticket` | Mensajería: genera el ticket |
-| `tecnomarket.eventos.topic` | topic | `pedido.#`, `producto.#` | `q.notificaciones` | Mensajería: notificación |
-
-Cada cola principal declara su *dead letter exchange* (`tecnomarket.dlx`), por lo que un mensaje rechazado termina en su cola de errores (`*.dlq`).
-
-La publicación usa confirmaciones del broker (*publisher confirms*), mensajes obligatorios (`mandatory`) y retornos, de modo que un mensaje no enrutable queda registrado en los logs.
-
-Los nombres de exchanges, colas y routing keys se definen solo en el bloque `tecnomarket.rabbit` del `application.yml` y se leen mediante clases de propiedades tipadas. Los exchanges, colas y bindings se declaran como beans en `RabbitTopologyConfig`.
-
-### Consistencia del inventario (lado consumidor)
-
-Esto ocurre en el servicio de productos, pero es parte del diseño del flujo:
-
-- **Idempotencia.** RabbitMQ garantiza entrega "al menos una vez"; una tabla de pedidos procesados evita descontar dos veces el mismo pedido.
-- **Descuento atómico.** El stock se descuenta con una sola sentencia `UPDATE ... WHERE stock >= cantidad`, lo que impide que compras simultáneas dejen stock negativo.
-- **ACK manual y reintentos acotados.** Los errores de negocio van directo a la DLQ; los errores técnicos se reintentan hasta 3 veces con espera creciente (1, 2 y 3 s).
+- Token válido sin el scope o el grupo necesario → **403**.
 
 ## Stack
 
-Java 17 · Spring Boot 4.1 · Spring Security (OAuth 2.0 Resource Server) · Spring AMQP · Spring Data JPA · MySQL · Maven
+Java 17 · Spring Boot 4.1 · Spring Security (OAuth 2.0 Resource Server) · Spring Data JPA · Spring AMQP · Spring Kafka · MySQL · Maven
 
 ## Ejecución local
 
-Requisitos: Java 17, una base de datos MySQL, un broker RabbitMQ y un user pool de Amazon Cognito para validar los tokens.
+Requisitos: Java 17, un broker RabbitMQ, el clúster Kafka de [Tecnomarket-kafka-admin](https://github.com/ClaudioCastiDev/Tecnomarket-kafka-admin) y un user pool de Amazon Cognito para validar los tokens.
 
-Las credenciales de base de datos y de RabbitMQ se leen de variables de entorno (ver `src/main/resources/application.yml`).
+Con el perfil `local` no se necesita MySQL: usa una base H2 en memoria que se crea en cada arranque y se carga con 3 productos de ejemplo (teclado mecánico, monitor 27 pulgadas y mouse inalámbrico).
 
 ```bash
-./mvnw spring-boot:run
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
+
+Sin ese perfil, las credenciales de base de datos (`DB_URL`, `DB_USER`, `DB_PASSWORD`), de RabbitMQ (`RABBIT_USER`, `RABBIT_PASS`) y la dirección de Kafka (`KAFKA_BOOTSTRAP_SERVERS`) se leen de variables de entorno (ver `src/main/resources/application.yml`).
 
 ## Pruebas
 
@@ -106,16 +107,14 @@ Las credenciales de base de datos y de RabbitMQ se leen de variables de entorno 
 ./mvnw test
 ```
 
-18 pruebas con JUnit 5, Mockito y Spring Security Test. Cubren las reglas de seguridad (401 y 403), la publicación de eventos y la lógica del servicio.
-
-Resultado conjunto de los cuatro repositorios: 98 pruebas automatizadas, 0 fallos.
+41 pruebas con JUnit 5, Mockito y Spring Security Test. Cubren las reglas de seguridad (401 y 403), la validación del token de Cognito, la lógica de stock (descuento, duplicados, stock insuficiente, producto inexistente o ambiguo), las decisiones del consumidor de RabbitMQ (ACK, DLQ y reintentos) y la publicación de eventos en Kafka.
 
 ## Despliegue
 
-- Los tres microservicios se ejecutan en una instancia **Amazon EC2** como servicios de `systemd` (reinicio automático).
-- Las bases de datos residen en **Amazon RDS (MySQL)**.
+- Se ejecuta en una instancia **Amazon EC2** como servicio de `systemd` (reinicio automático), junto a pedidos y mensajería.
+- La base de datos reside en **Amazon RDS (MySQL)**.
 - El clúster de RabbitMQ (2 nodos) se levanta con **Docker Compose** en la misma instancia; el puerto AMQP no se expone a internet.
-- **AWS API Gateway** (HTTP API, 15 rutas) es el punto de entrada único, con autorizador JWT de Cognito y CORS restringido al origen del frontend.
+- **AWS API Gateway** (HTTP API) es el punto de entrada único, con autorizador JWT de Cognito.
 
 > El proyecto corre en AWS Academy Learner Lab, entorno que detiene los recursos al finalizar cada sesión, por lo que no hay una URL pública permanente.
 
@@ -123,9 +122,9 @@ Resultado conjunto de los cuatro repositorios: 98 pruebas automatizadas, 0 fallo
 
 | Limitación | Mejora propuesta |
 | --- | --- |
-| Las colas son clásicas y residen en un solo nodo del clúster. | Migrar a *quorum queues*, replicadas entre nodos. |
-| El ticket se genera aunque el descuento de stock falle. | Patrón Saga con evento de compensación. |
-| Una petición con datos inválidos responde 403 en lugar de 400. | Permitir la ruta `/error` en la configuración de seguridad. |
+| La cola `q.stock` es clásica y reside en un solo nodo del clúster. | Migrar a *quorum queues*, replicadas entre nodos. |
+| Si Kafka está caído, el resultado del pedido no se publica y el pedido queda `PENDIENTE` (el stock sí se descuenta). | Patrón *transactional outbox*: guardar el evento en la base de datos y publicarlo después. |
+| Los eventos tienen el contrato copiado en cada servicio. | Un *schema registry* (Avro o JSON Schema) para versionar el contrato. |
 | Credenciales en archivos de entorno de la instancia. | AWS Secrets Manager o Parameter Store. |
 
 ## Autores
