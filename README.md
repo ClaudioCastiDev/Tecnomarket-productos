@@ -109,12 +109,21 @@ Sin ese perfil, las credenciales de base de datos (`DB_URL`, `DB_USER`, `DB_PASS
 
 41 pruebas con JUnit 5, Mockito y Spring Security Test. Cubren las reglas de seguridad (401 y 403), la validación del token de Cognito, la lógica de stock (descuento, duplicados, stock insuficiente, producto inexistente o ambiguo), las decisiones del consumidor de RabbitMQ (ACK, DLQ y reintentos) y la publicación de eventos en Kafka.
 
+Resultado conjunto de los cinco repositorios: 195 pruebas automatizadas, 0 fallos.
+
 ## Despliegue
 
-- Se ejecuta en una instancia **Amazon EC2** como servicio de `systemd` (reinicio automático), junto a pedidos y mensajería.
-- La base de datos reside en **Amazon RDS (MySQL)**.
-- El clúster de RabbitMQ (2 nodos) se levanta con **Docker Compose** en la misma instancia; el puerto AMQP no se expone a internet.
-- **AWS API Gateway** (HTTP API) es el punto de entrada único, con autorizador JWT de Cognito.
+| Componente | Dónde corre |
+| --- | --- |
+| Pedidos (8081), productos (8082), mensajería (8083) y administración de Kafka (8084) | Instancia **Amazon EC2** (t3.large), como servicios de `systemd` con reinicio automático |
+| Bases de datos de pedidos y productos | **Amazon RDS (MySQL)** |
+| RabbitMQ (2 nodos en clúster) | **Docker Compose** en la misma EC2; el puerto AMQP no se expone a internet |
+| Kafka (3 ZooKeeper + 3 brokers) y Kafka UI | **Docker Compose** en la misma EC2; puertos publicados solo en `127.0.0.1` (Kafka UI se abre con túnel SSH) |
+| API Manager | **AWS API Gateway** (HTTP API, stage `test`): 17 rutas, todas con el autorizador JWT de Cognito, y CORS limitado a los orígenes del frontend |
+| Frontend | **AWS Amplify Hosting** |
+| Identidad (IDaaS) | **Amazon Cognito** |
+
+Rutas de este servicio en el gateway: `GET` y `POST /api/productos`, `GET` y `DELETE /api/productos/{id}`.
 
 > El proyecto corre en AWS Academy Learner Lab, entorno que detiene los recursos al finalizar cada sesión, por lo que no hay una URL pública permanente.
 
@@ -125,6 +134,7 @@ Sin ese perfil, las credenciales de base de datos (`DB_URL`, `DB_USER`, `DB_PASS
 | La cola `q.stock` es clásica y reside en un solo nodo del clúster. | Migrar a *quorum queues*, replicadas entre nodos. |
 | Si Kafka está caído, el resultado del pedido no se publica y el pedido queda `PENDIENTE` (el stock sí se descuenta). | Patrón *transactional outbox*: guardar el evento en la base de datos y publicarlo después. |
 | Los eventos tienen el contrato copiado en cada servicio. | Un *schema registry* (Avro o JSON Schema) para versionar el contrato. |
+| Los puertos de los servicios están abiertos en el Security Group para que API Gateway llegue a la EC2 (cada servicio igual valida el JWT). | VPC Link de API Gateway hacia un balanceador privado, sin puertos públicos. |
 | Credenciales en archivos de entorno de la instancia. | AWS Secrets Manager o Parameter Store. |
 
 ## Autores
