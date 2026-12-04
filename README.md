@@ -137,6 +137,6 @@ Rutas de este servicio en el gateway: `GET` y `POST /api/productos`, `GET` y `DE
 | Los puertos de los servicios están abiertos en el Security Group para que API Gateway llegue a la EC2 (cada servicio igual valida el JWT). | VPC Link de API Gateway hacia un balanceador privado, sin puertos públicos. |
 | Credenciales en archivos de entorno de la instancia. | AWS Secrets Manager o Parameter Store. |
 
-## Autores
+## Autor
 
 Claudio Castillo · [GitHub](https://github.com/ClaudioCastiDev) · [LinkedIn](https://www.linkedin.com/in/claudiocastillo-)
