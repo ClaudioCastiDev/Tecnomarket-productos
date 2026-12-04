@@ -140,4 +140,3 @@ Rutas de este servicio en el gateway: `GET` y `POST /api/productos`, `GET` y `DE
 ## Autores
 
 Claudio Castillo · [GitHub](https://github.com/ClaudioCastiDev) · [LinkedIn](https://www.linkedin.com/in/claudiocastillo-)
-Santiago Lopez
