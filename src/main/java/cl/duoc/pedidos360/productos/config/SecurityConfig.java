@@ -28,13 +28,15 @@ public class SecurityConfig {
 	SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationConverter jwtAuthenticationConverter,
 			RestSecurityErrorHandler errorHandler) throws Exception {
 		http
-				// API stateless con Bearer token: no hay sesión ni cookies, por lo que CSRF no aplica.
+				// API stateless con Bearer token: no hay sesión ni cookies, por lo que CSRF no
+				// aplica.
 				.csrf(csrf -> csrf.disable())
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/productos", "/api/productos/**").hasAuthority(SCOPE_READ)
-						.requestMatchers(HttpMethod.POST, "/api/productos").hasAuthority(SCOPE_WRITE)
+						.requestMatchers(HttpMethod.POST, "/api/productos").hasRole("ADMIN")
+						.requestMatchers(HttpMethod.PUT, "/api/productos/**").hasRole("ADMIN")
 						.requestMatchers(HttpMethod.DELETE, "/api/productos/**").hasRole("ADMIN")
 						.anyRequest().denyAll())
 				.oauth2ResourceServer(oauth -> {
@@ -49,8 +51,10 @@ public class SecurityConfig {
 	}
 
 	/**
-	 * Decoder del JWT de Cognito: verifica la firma con las claves públicas (JWKS) del user pool
-	 * y valida vigencia, issuer, token_use y client_id. Las claves se descargan al recibir el primer token.
+	 * Decoder del JWT de Cognito: verifica la firma con las claves públicas (JWKS)
+	 * del user pool
+	 * y valida vigencia, issuer, token_use y client_id. Las claves se descargan al
+	 * recibir el primer token.
 	 */
 	@Bean
 	JwtDecoder jwtDecoder(@Value("${app.security.issuer-uri}") String issuerUri,

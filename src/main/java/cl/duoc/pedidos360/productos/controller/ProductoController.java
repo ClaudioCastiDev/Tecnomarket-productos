@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -20,7 +21,8 @@ import java.util.List;
 
 /**
  * La autorización (scopes y roles) se define en SecurityConfig:
- * GET -> scope productos-read | POST -> scope productos-write | DELETE -> rol ADMIN.
+ * GET -> scope productos-read | POST -> scope productos-write | DELETE -> rol
+ * ADMIN.
  */
 @RestController
 @RequestMapping("/api/productos")
@@ -48,6 +50,14 @@ public class ProductoController {
 	@ResponseStatus(HttpStatus.CREATED)
 	public ProductoResponse crear(@Valid @RequestBody ProductoRequest request) {
 		Producto producto = new Producto(request.nombre(), request.precio(), request.stock());
+		return ProductoResponse.from(repository.save(producto));
+	}
+
+	@PutMapping("/{id}")
+	public ProductoResponse actualizar(@PathVariable Long id, @Valid @RequestBody ProductoRequest request) {
+		Producto producto = repository.findById(id)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Producto no encontrado"));
+		producto.actualizar(request.nombre(), request.precio(), request.stock());
 		return ProductoResponse.from(repository.save(producto));
 	}
 

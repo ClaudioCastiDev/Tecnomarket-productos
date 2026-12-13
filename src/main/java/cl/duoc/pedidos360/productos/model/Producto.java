@@ -50,4 +50,10 @@ public class Producto {
 	public Integer getStock() {
 		return stock;
 	}
+
+	public void actualizar(String nombre, Integer precio, Integer stock) {
+		this.nombre = nombre;
+		this.precio = precio;
+		this.stock = stock;
+	}
 }

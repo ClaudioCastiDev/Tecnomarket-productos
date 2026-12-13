@@ -20,9 +20,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Pruebas de la matriz 200 / 201 / 204 / 400 / 401 / 403 del microservicio de productos.
+ * Pruebas de la matriz 200 / 201 / 204 / 400 / 401 / 403 del microservicio de
+ * productos.
  * jwt() simula un token ya validado, así que aquí se prueba la AUTORIZACIÓN;
- * la validación de firma/issuer/client_id se cubre en CognitoAccessTokenValidatorTest
+ * la validación de firma/issuer/client_id se cubre en
+ * CognitoAccessTokenValidatorTest
  * y en la prueba manual con un token real de Cognito.
  */
 @SpringBootTest
@@ -67,14 +69,14 @@ class ProductoSecurityTest {
 	@Test
 	void postConSoloScopeRead_devuelve403() throws Exception {
 		mvc.perform(post("/api/productos").with(jwt().authorities(READ))
-						.contentType(MediaType.APPLICATION_JSON).content(BODY_VALIDO))
+				.contentType(MediaType.APPLICATION_JSON).content(BODY_VALIDO))
 				.andExpect(status().isForbidden());
 	}
 
 	@Test
 	void postConScopeWrite_crea201() throws Exception {
-		mvc.perform(post("/api/productos").with(jwt().authorities(WRITE))
-						.contentType(MediaType.APPLICATION_JSON).content(BODY_VALIDO))
+		mvc.perform(post("/api/productos").with(jwt().authorities(ADMIN))
+				.contentType(MediaType.APPLICATION_JSON).content(BODY_VALIDO))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.nombre").value("Notebook"))
 				.andExpect(jsonPath("$.precio").value(499990))
@@ -83,9 +85,9 @@ class ProductoSecurityTest {
 
 	@Test
 	void postConPrecioInvalido_devuelve400() throws Exception {
-		mvc.perform(post("/api/productos").with(jwt().authorities(WRITE))
-						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"nombre\":\"Notebook\",\"precio\":0,\"stock\":5}"))
+		mvc.perform(post("/api/productos").with(jwt().authorities(ADMIN))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"nombre\":\"Notebook\",\"precio\":0,\"stock\":5}"))
 				.andExpect(status().isBadRequest());
 	}
 
