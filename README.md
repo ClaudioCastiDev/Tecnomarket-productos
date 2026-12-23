@@ -2,7 +2,7 @@
 
 Microservicio de productos de **TecnoMarket**, una tienda en línea de productos tecnológicos construida con arquitectura de microservicios en AWS. Administra el catálogo con su propia base de datos, **descuenta el stock** de cada pedido que llega por RabbitMQ y **publica el resultado en Kafka** para que pedidos actualice su estado y mensajería calcule la analítica.
 
-Proyecto académico · Desarrollo Cloud Native I (Duoc UC).
+Proyecto académico · Desarrollo Cloud Native I
 
 ## Repositorios del proyecto
 
@@ -16,7 +16,7 @@ Proyecto académico · Desarrollo Cloud Native I (Duoc UC).
 
 ## Qué hace este servicio
 
-1. **API del catálogo:** lista, consulta, crea y elimina productos (`/api/productos`).
+1. **API del catálogo:** lista, consulta, crea, actualiza y elimina productos (`/api/productos`).
 2. **Consumidor de `q.stock` (RabbitMQ):** por cada pedido creado, descuenta el stock del producto pedido.
 3. **Productor del tópico `tecnomarket.inventario.eventos` (Kafka):** publica si el stock se descontó o si el pedido se rechazó, y por qué.
 
@@ -38,7 +38,8 @@ flowchart LR
 | --- | --- | --- | --- |
 | `GET` | `/api/productos` | Scope `rs-api-productos/productos-read` | 200 |
 | `GET` | `/api/productos/{id}` | Scope `rs-api-productos/productos-read` | 200, 404 |
-| `POST` | `/api/productos` | Scope `rs-api-productos/productos-write` | 201, 400 |
+| `POST` | `/api/productos` | Grupo `admin` (rol `ADMIN`) | 201, 400 |
+| `PUT` | `/api/productos/{id}` | Grupo `admin` (rol `ADMIN`) | 200, 400, 404 |
 | `DELETE` | `/api/productos/{id}` | Grupo `admin` (rol `ADMIN`) | 204, 404 |
 
 ## Mensajería con RabbitMQ (consumidor)
@@ -109,7 +110,7 @@ Sin ese perfil, las credenciales de base de datos (`DB_URL`, `DB_USER`, `DB_PASS
 
 41 pruebas con JUnit 5, Mockito y Spring Security Test. Cubren las reglas de seguridad (401 y 403), la validación del token de Cognito, la lógica de stock (descuento, duplicados, stock insuficiente, producto inexistente o ambiguo), las decisiones del consumidor de RabbitMQ (ACK, DLQ y reintentos) y la publicación de eventos en Kafka.
 
-Resultado conjunto de los cinco repositorios: 195 pruebas automatizadas, 0 fallos.
+Resultado conjunto de los cinco repositorios: 202 pruebas automatizadas, 0 fallos.
 
 ## Despliegue
 
@@ -119,11 +120,11 @@ Resultado conjunto de los cinco repositorios: 195 pruebas automatizadas, 0 fallo
 | Bases de datos de pedidos y productos | **Amazon RDS (MySQL)** |
 | RabbitMQ (2 nodos en clúster) | **Docker Compose** en la misma EC2; el puerto AMQP no se expone a internet |
 | Kafka (3 ZooKeeper + 3 brokers) y Kafka UI | **Docker Compose** en la misma EC2; puertos publicados solo en `127.0.0.1` (Kafka UI se abre con túnel SSH) |
-| API Manager | **AWS API Gateway** (HTTP API, stage `test`): 17 rutas, todas con el autorizador JWT de Cognito, y CORS limitado a los orígenes del frontend |
+| API Manager | **AWS API Gateway** (HTTP API, stage `test`): 18 rutas, todas con el autorizador JWT de Cognito, y CORS limitado a los orígenes del frontend |
 | Frontend | **AWS Amplify Hosting** |
 | Identidad (IDaaS) | **Amazon Cognito** |
 
-Rutas de este servicio en el gateway: `GET` y `POST /api/productos`, `GET` y `DELETE /api/productos/{id}`.
+Rutas de este servicio en el gateway: `GET` y `POST /api/productos`, y `GET`, `PUT` y `DELETE /api/productos/{id}`.
 
 > El proyecto corre en AWS Academy Learner Lab, entorno que detiene los recursos al finalizar cada sesión, por lo que no hay una URL pública permanente.
 
